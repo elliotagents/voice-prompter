@@ -23,6 +23,7 @@ body.mirror #band{transform:scaleX(-1)}
 .w{display:inline-block;padding:0 .09em;margin:0 -.09em;border-radius:.18em;color:var(--txt);transition:opacity .12s}
 .w.far{opacity:.3}.w.nextline{opacity:.88}.w.past{opacity:.45}
 .w.now{background:#ffe566;color:#111;opacity:1}
+.w.phrase{background:rgba(255,229,102,0.28)}
 body.nohl .w.now{background:none;color:var(--txt)}
 #placeholder{color:#f3f4f6;font-size:clamp(22px,6vw,34px);line-height:1.35;padding-top:.15em;opacity:.9}
 .hint{font-size:.45em;font-style:italic;opacity:.8;margin-left:.2em}
@@ -90,6 +91,7 @@ textarea{width:100%;min-height:220px;background:#0b0c10;border:1px solid rgba(25
     <div class="row">
       <button id="tMirror">Mirror: off</button>
       <button id="tHl">Word highlight: on</button>
+      <button id="tPhrase">Phrase highlight: on</button>
       <button id="tClean">Dim controls while running: on</button>
       <button id="tFull">Fullscreen</button>
     </div>
@@ -128,13 +130,14 @@ textarea{width:100%;min-height:220px;background:#0b0c10;border:1px solid rgba(25
 (function(){
 "use strict";
 var E = window.VPEngine;
-var DEFAULTS = {top:8,fs:34,col:13,ahead:6,bright:100,bg:"#000000",mirror:false,hl:true,clean:true,lang:"en-GB",wpm:180};
+var DEFAULTS = {top:8,fs:34,col:13,ahead:6,bright:100,bg:"#000000",mirror:false,hl:true,phrase:true,clean:true,lang:"en-GB",wpm:180};
 var LS = {get:function(k,d){try{var v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set:function(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
 var $ = function(id){return document.getElementById(id);};
 var saved = LS.get("vp.settings",{}) || {};
 if (saved.ahead == null) {
   saved.ahead = saved.lines === 1 ? 1 : DEFAULTS.ahead;
 }
+if (saved.phrase == null) saved.phrase = true;
 delete saved.lines;
 var S = Object.assign({}, DEFAULTS, saved);
 function saveSettings(){LS.set("vp.settings",S);}
@@ -198,17 +201,34 @@ function layout(){
     lineOf[i]=li;
   });
 }
+function isPauseWord(text){
+  var s=String(text).replace(/["')\]]+$/,"");
+  return /[,.!;:?\u2013\u2014\u2026]$/.test(s) || /\.\.\.$/.test(s);
+}
+function phraseBounds(i){
+  var list=model.words, n=list.length;
+  if(!n) return {a:0,b:0};
+  i=Math.max(0,Math.min(i,n-1));
+  var a=i, b=i;
+  while(a>0 && list[a-1].para===list[i].para && !isPauseWord(list[a-1].text)) a--;
+  while(b<n-1 && !isPauseWord(list[b].text) && list[b+1].para===list[i].para) b++;
+  return {a:a,b:b};
+}
 function update(){
   if(!wordEls.length)return;
   if(curWord>=wordEls.length)curWord=wordEls.length-1;
   var cl=lineOf[curWord]||0;
+  var ph=(S.phrase!==false)?phraseBounds(curWord):{a:-1,b:-1};
   flow.style.transform="translateY("+(-(lineTops[cl]||0))+"px)";
   for(var i=0;i<wordEls.length;i++){
     var l=lineOf[i], c;
     if(i===curWord)c="w now";
-    else if(l===cl)c=i<curWord?"w past":"w";
-    else if(l>cl && l<=cl+(S.ahead>=16?24:S.ahead))c="w nextline";
-    else c="w far";
+    else {
+      if(l===cl)c=i<curWord?"w past":"w";
+      else if(l>cl && l<=cl+(S.ahead>=16?24:S.ahead))c="w nextline";
+      else c="w far";
+      if(i>=ph.a && i<=ph.b)c+=" phrase";
+    }
     if(wordEls[i].className!==c)wordEls[i].className=c;
   }
   $("progress").style.width=(wordEls.length>1?Math.round(curWord/(wordEls.length-1)*100):0)+"%";
@@ -358,6 +378,7 @@ function applySettings(){
   $("sWpm").value=S.wpm;$("oWpm").textContent=S.wpm+" wpm";
   $("tMirror").textContent="Mirror: "+(S.mirror?"on":"off");$("tMirror").classList.toggle("on",!!S.mirror);
   $("tHl").textContent="Word highlight: "+(S.hl?"on":"off");$("tHl").classList.toggle("on",!!S.hl);
+  $("tPhrase").textContent="Phrase highlight: "+(S.phrase?"on":"off");$("tPhrase").classList.toggle("on",!!S.phrase);
   $("tClean").textContent="Dim controls while running: "+(S.clean?"on":"off");$("tClean").classList.toggle("on",!!S.clean);
   saveSettings();
   if(wordEls.length){requestAnimationFrame(function(){layout();update();});}
@@ -369,6 +390,7 @@ $("sBg").addEventListener("change",function(e){S.bg=e.target.value;applySettings
 $("sLang").addEventListener("change",function(e){S.lang=e.target.value;applySettings();if(mode==="voice"){startVoice();}});
 $("tMirror").onclick=function(){S.mirror=!S.mirror;applySettings();};
 $("tHl").onclick=function(){S.hl=!S.hl;applySettings();};
+$("tPhrase").onclick=function(){S.phrase=!S.phrase;applySettings();};
 $("tClean").onclick=function(){S.clean=!S.clean;applySettings();};
 $("tFull").onclick=function(){var d=document.documentElement;if(document.fullscreenElement){document.exitFullscreen();}else if(d.requestFullscreen){d.requestFullscreen().catch(function(){});}else setStatus("Fullscreen is not available here. Add to Home Screen instead.","");};
 $("presetPhone").onclick=function(){S.top=0;applySettings();};
