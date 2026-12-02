@@ -23,8 +23,12 @@ body.mirror #band{transform:scaleX(-1)}
 .w{display:inline-block;padding:0 .09em;margin:0 -.09em;border-radius:.18em;color:var(--txt);transition:opacity .12s}
 .w.far{opacity:.3}.w.nextline{opacity:.88}.w.past{opacity:.45}
 .w.now{background:#ffe566;color:#111;opacity:1}
-.w.phrase{background:rgba(255,229,102,0.28)}
+.w.phrase{background:rgba(255,215,0,0.5);color:#fff6c2;opacity:.85}
 body.nohl .w.now{background:none;color:var(--txt)}
+#partBar{display:none}
+#partLabel{color:#f3f4f6;font-weight:600;flex:1 1 140px;font-size:14px;line-height:1.3}
+#partNums button{min-width:36px;min-height:36px}
+#partNums button.on{background:#ffe566;color:#111;font-weight:700}
 #placeholder{color:#f3f4f6;font-size:clamp(22px,6vw,34px);line-height:1.35;padding-top:.15em;opacity:.9}
 .hint{font-size:.45em;font-style:italic;opacity:.8;margin-left:.2em}
 #end{display:none;margin-top:.3em;font-weight:600;color:#ffe566}
@@ -61,6 +65,12 @@ textarea{width:100%;min-height:220px;background:#0b0c10;border:1px solid rgba(25
 <div id="bar">
   <div id="status">Open Scripts, then paste or load a script. It stays on this device only.</div>
   <div id="heard"></div>
+  <div id="partBar" class="row">
+    <button type="button" id="btnPrevPart" class="sec">Previous part</button>
+    <div id="partLabel">Part 1 of 1</div>
+    <button type="button" id="btnNextPart" class="sec">Next part</button>
+    <div id="partNums" class="row"></div>
+  </div>
   <div class="row">
     <button id="btnListen" class="primary">Start listening</button>
     <button id="btnPlay" class="sec">Auto-scroll</button>
@@ -120,7 +130,7 @@ textarea{width:100%;min-height:220px;background:#0b0c10;border:1px solid rgba(25
       <button id="scFileBtn">Load .txt file</button>
       <input id="scFile" type="file" accept=".txt,.md,text/plain" style="display:none">
     </div>
-    <div class="hintline">Nothing is stored online. Scripts you paste or load stay on this device only. One paragraph per line. Say vs as "versus"; the prompter understands that.</div>
+    <div class="hintline">Nothing is stored online. A preload link, or a script you paste or load, stays on this device only. A blank line always starts a new section; long scripts are split into short numbered parts automatically. Say vs as "versus"; the prompter understands that.</div>
   </div>
   <div class="row" style="max-width:640px;margin:0 auto 14px"><button id="closeScripts" style="flex:1 1 100%">Close</button></div>
 </div>
@@ -158,8 +168,125 @@ var flow=$("flow"), band=$("band");
 function setStatus(msg, kind){var el=$("status");el.textContent=msg;el.className=kind||"";}
 function setHeard(t){$("heard").textContent=t?("Heard: "+t):"";}
 
+
+var parts=[], partIndex=0;
+function wordDur(w, next){
+  var d=60/180;
+  if(/[.!?]["')\]]*$/.test(w.text)) d+=0.28;
+  else if(/[,;:]["')\]]*$/.test(w.text)) d+=0.12;
+  if(next && next.para!==w.para) d+=0.55;
+  return d;
+}
+function rangeDur(a,b){
+  var t=0, i;
+  for(i=a;i<b;i++) t+=wordDur(model.words[i], i+1<model.words.length?model.words[i+1]:null);
+  return t;
+}
+function paraBlockMap(text){
+  var lines=String(text).replace(/\r/g,"").split("\n");
+  var map=[], block=0, started=false, i;
+  for(i=0;i<lines.length;i++){
+    var line=lines[i].trim();
+    if(!line){ if(started){ block+=1; started=false; } }
+    else { map.push(block); started=true; }
+  }
+  return map;
+}
+function packParas(paras){
+  var MAX=90, MIN=55, packed=[], cur=[], curDur=0, i;
+  for(i=0;i<paras.length;i++){
+    var pr=paras[i];
+    if(!cur.length){ cur=[pr]; curDur=pr.dur; }
+    else if(curDur+pr.dur<=MAX){ cur.push(pr); curDur+=pr.dur; }
+    else { packed.push(cur); cur=[pr]; curDur=pr.dur; }
+  }
+  if(cur.length) packed.push(cur);
+  if(packed.length>=2){
+    var last=packed[packed.length-1], prev=packed[packed.length-2], lastDur=0, prevDur=0, k;
+    for(k=0;k<last.length;k++) lastDur+=last[k].dur;
+    for(k=0;k<prev.length;k++) prevDur+=prev[k].dur;
+    while(lastDur<MIN && prev.length>1){
+      var moved=prev[prev.length-1];
+      if(prevDur-moved.dur<MIN || lastDur+moved.dur>MAX) break;
+      prev.pop(); last.unshift(moved);
+      prevDur-=moved.dur; lastDur+=moved.dur;
+    }
+  }
+  return packed;
+}
+function buildParts(text){
+  parts=[]; partIndex=0;
+  if(!model||!model.words.length) return;
+  var map=paraBlockMap(text);
+  var paras=[], i=0, words=model.words;
+  while(i<words.length){
+    var p=words[i].para, start=i;
+    while(i<words.length && words[i].para===p) i++;
+    paras.push({start:start,end:i,block:map[p]||0,dur:rangeDur(start,i)});
+  }
+  var byBlock=[];
+  paras.forEach(function(pr){
+    if(!byBlock[pr.block]) byBlock[pr.block]=[];
+    byBlock[pr.block].push(pr);
+  });
+  var n=0;
+  byBlock.forEach(function(group){
+    if(!group) return;
+    packParas(group).forEach(function(g){
+      n+=1;
+      parts.push({index:n-1,n:n,start:g[0].start,end:g[g.length-1].end,title:words.slice(g[0].start,Math.min(g[0].start+6,g[g.length-1].end)).map(function(w){return w.text;}).join(" ")});
+    });
+  });
+  if(!parts.length) parts=[{index:0,n:1,start:0,end:words.length,title:""}];
+}
+function tokEnd(wi){ return wi>=model.words.length?model.tokens.length:model.wordTok[wi]; }
+function curPart(){ return parts[partIndex]||null; }
+function renderPartBar(){
+  var bar=$("partBar");
+  if(!bar) return;
+  if(!parts.length){ bar.style.display="none"; return; }
+  bar.style.display="flex";
+  var p=curPart();
+  $("partLabel").textContent="Part "+(p?p.n:1)+" of "+parts.length;
+  var nums=$("partNums");
+  nums.innerHTML="";
+  parts.forEach(function(pt){
+    var b=document.createElement("button");
+    b.type="button";
+    b.textContent=String(pt.n);
+    b.setAttribute("aria-label","Part "+pt.n+" of "+parts.length);
+    if(pt.index===partIndex) b.className="on";
+    b.onclick=function(){ goToPart(pt.index); };
+    nums.appendChild(b);
+  });
+  $("btnPrevPart").disabled=partIndex<=0;
+  $("btnNextPart").disabled=partIndex>=parts.length-1;
+}
+function renderCurrentPart(){
+  flow.innerHTML=""; wordEls=[];
+  if(!model||!model.words.length) return;
+  var p=curPart()||{start:0,end:model.words.length};
+  var para=null, last=-1, i;
+  for(i=p.start;i<p.end;i++){
+    var w=model.words[i];
+    if(w.para!==last){ para=document.createElement("p"); flow.appendChild(para); last=w.para; }
+    var s=document.createElement("span");s.className="w far";s.setAttribute("data-i",String(i));s.textContent=w.text;
+    var core=w.text.replace(/[^A-Za-z0-9]/g,"");
+    var hint=/^HODLs?$/i.test(core)?"hoddle":/^ISAs?$/i.test(core)?"eye-suh":/^vs$/i.test(core)?"versus":null;
+    if(hint){var h=document.createElement("span");h.className="hint";h.textContent="("+hint+")";s.appendChild(h);}
+    (function(wi){ s.addEventListener("click",function(){stopAll(true);jumpWord(wi,true);}); })(i);
+    para.appendChild(s);para.appendChild(document.createTextNode(" "));
+    wordEls.push(s);
+  }
+  var end=document.createElement("div");
+  end.id="end";
+  end.textContent=parts.length>1?"End of part, stop recording.":"End of script. Stop recording.";
+  flow.appendChild(end);
+}
+
 function showPlaceholder(){
   model={words:[],tokens:[],wordTok:[]};
+  parts=[]; partIndex=0;
   wordEls=[]; lineOf=[]; lineTops=[]; posTok=0; curWord=0;
   flow.innerHTML="";
   var ph=document.createElement("div");
@@ -167,6 +294,7 @@ function showPlaceholder(){
   ph.textContent="Paste or load your script";
   flow.appendChild(ph);
   $("progress").style.width="0";
+  renderPartBar();
 }
 function build(){
   var scr=curScript();
@@ -177,25 +305,20 @@ function build(){
     return;
   }
   model = E.buildScript(scr.text);
-  var p=null, last=-1;
-  model.words.forEach(function(w,i){
-    if(w.para!==last){p=document.createElement("p");flow.appendChild(p);last=w.para;}
-    var s=document.createElement("span");s.className="w far";s.setAttribute("data-i",i);s.textContent=w.text;
-    var core=w.text.replace(/[^A-Za-z0-9]/g,"");
-    var hint=/^HODLs?$/i.test(core)?"hoddle":/^ISAs?$/i.test(core)?"eye-suh":/^vs$/i.test(core)?"versus":null;
-    if(hint){var h=document.createElement("span");h.className="hint";h.textContent="("+hint+")";s.appendChild(h);}
-    s.addEventListener("click",function(){stopAll();jumpWord(i,true);});
-    p.appendChild(s);p.appendChild(document.createTextNode(" "));
-    wordEls.push(s);
-  });
-  var end=document.createElement("div");end.id="end";end.textContent="End of script. Stop recording.";flow.appendChild(end);
-  posTok=0;curWord=0;
+  buildParts(scr.text);
+  partIndex=0;
+  renderCurrentPart();
+  renderPartBar();
+  var p=curPart();
+  curWord=p?p.start:0; posTok=p?tokEnd(p.start):0;
   requestAnimationFrame(function(){layout();update();});
+  setStatus((scr.title||"Script")+" · Part "+(p?p.n:1)+" of "+parts.length+". Press Start listening, or use Auto-scroll.","");
 }
 function layout(){
   lineTops=[];lineOf=[];
   var prev=-1e9, li=-1;
-  wordEls.forEach(function(el,i){
+  wordEls.forEach(function(el){
+    var i=Number(el.getAttribute("data-i"));
     var t=el.offsetTop;
     if(Math.abs(t-prev)>2){li+=1;lineTops.push(t);prev=t;}
     lineOf[i]=li;
@@ -216,11 +339,13 @@ function phraseBounds(i){
 }
 function update(){
   if(!wordEls.length)return;
-  if(curWord>=wordEls.length)curWord=wordEls.length-1;
+  var p=curPart();
   var cl=lineOf[curWord]||0;
   var ph=(S.phrase!==false)?phraseBounds(curWord):{a:-1,b:-1};
   flow.style.transform="translateY("+(-(lineTops[cl]||0))+"px)";
-  for(var i=0;i<wordEls.length;i++){
+  for(var k=0;k<wordEls.length;k++){
+    var el=wordEls[k];
+    var i=Number(el.getAttribute("data-i"));
     var l=lineOf[i], c;
     if(i===curWord)c="w now";
     else {
@@ -229,9 +354,10 @@ function update(){
       else c="w far";
       if(i>=ph.a && i<=ph.b)c+=" phrase";
     }
-    if(wordEls[i].className!==c)wordEls[i].className=c;
+    if(el.className!==c)el.className=c;
   }
-  $("progress").style.width=(wordEls.length>1?Math.round(curWord/(wordEls.length-1)*100):0)+"%";
+  var lo=p?p.start:0, hi=p?p.end:model.words.length, span=Math.max(1,hi-lo-1);
+  $("progress").style.width=Math.round((curWord-lo)/span*100)+"%";
   sizeBand();
 }
 function sizeBand(){
@@ -248,21 +374,41 @@ function sizeBand(){
   document.documentElement.style.setProperty("--bandh",h+"px");
 }
 function setPosTok(t){
-  posTok=Math.max(0,Math.min(t,model.tokens.length));
-  var w = posTok>=model.tokens.length ? wordEls.length-1 : model.tokens[posTok].w;
+  var p=curPart();
+  var lo=p?tokEnd(p.start):0;
+  var hi=p?tokEnd(p.end):model.tokens.length;
+  posTok=Math.max(lo,Math.min(t,hi));
+  var w = posTok>=hi ? p.end-1 : model.tokens[Math.min(posTok, model.tokens.length-1)].w;
   if(w!==curWord){curWord=w;update();}
 }
+function goToPart(pi){
+  if(!parts.length) return;
+  stopAll(true);
+  partIndex=Math.max(0,Math.min(pi,parts.length-1));
+  var p=curPart();
+  renderCurrentPart();
+  renderPartBar();
+  curWord=p.start; posTok=tokEnd(p.start);
+  requestAnimationFrame(function(){layout();update();});
+  var el=$("end"); if(el) el.style.display="none";
+  setStatus("Part "+p.n+" of "+parts.length+".","");
+}
+
 function jumpWord(i,fromUser){
-  i=Math.max(0,Math.min(i,wordEls.length-1));
-  posTok=model.wordTok[i];curWord=i;update();$("end").style.display="none";
+  var p=curPart();
+  var lo=p?p.start:0;
+  var hi=p?p.end-1:model.words.length-1;
+  i=Math.max(lo,Math.min(i,hi));
+  posTok=model.wordTok[i];curWord=i;update();
+  var el=$("end"); if(el) el.style.display="none";
 }
 function sentenceStart(i){
   var j=i;
   while(j>0 && !/[.!?]["')\]]*$/.test(model.words[j-1].text) && model.words[j-1].para===model.words[i].para) j--;
   return j;
 }
-function prevSentence(){var s=sentenceStart(curWord);if(curWord>s)jumpWord(s);else jumpWord(s>0?sentenceStart(s-1):0);}
-function nextSentence(){var j=curWord;while(j<wordEls.length-1){if(/[.!?]["')\]]*$/.test(model.words[j].text)||model.words[j+1].para!==model.words[j].para){j++;break;}j++;}jumpWord(j);}
+function prevSentence(){var p=curPart();var lo=p?p.start:0;var s=sentenceStart(curWord);if(s<lo)s=lo;if(curWord>s)jumpWord(s);else jumpWord(s>lo?Math.max(lo,sentenceStart(s-1)):lo);}
+function nextSentence(){var p=curPart();var hi=p?p.end-1:model.words.length-1;var j=curWord;while(j<hi){if(/[.!?]["')\]]*$/.test(model.words[j].text)||(j+1<=hi&&model.words[j+1].para!==model.words[j].para)){j++;break;}j++;}jumpWord(j);}
 
 // ---- voice follow
 var SR = window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -271,23 +417,33 @@ function handleTranscript(str){
   var tail=E.tokenizeSpoken(str);
   if(!tail.length)return false;
   setHeard(tail.slice(-8).join(" "));
-  var r=E.locate(tail,model.tokens,posTok);
+  var part=curPart();
+  var lo=part?tokEnd(part.start):0;
+  var partHi=part?tokEnd(part.end):model.tokens.length;
+  var r=E.locate(tail,model.tokens.slice(lo,partHi),Math.max(0,posTok-lo));
+  if(r) r.pos=r.pos+lo;
   if(r){
-    setPosTok(r.pos);
-    if(r.pos>=model.tokens.length){finish();}
-    else if(r.jump==="back")setStatus("Listening. Went back to where you restarted.","ok");
-    else if(r.jump==="forward")setStatus("Listening. Skipped ahead to where you are.","ok");
-    else setStatus("Listening. Following your voice.","ok");
+    var p=curPart();
+    var hi=p?tokEnd(p.end):model.tokens.length;
+    if(r.pos>=hi){ if(p) setPosTok(tokEnd(p.end-1)); finish(); }
+    else {
+      setPosTok(r.pos);
+      if(r.jump==="back")setStatus("Listening. Went back to where you restarted.","ok");
+      else if(r.jump==="forward")setStatus("Listening. Skipped ahead to where you are.","ok");
+      else setStatus("Listening. Following your voice.","ok");
+    }
     return true;
   }
   setStatus("Listening. Waiting for the script words (ad-lib or unclear).","");
   return false;
 }
 function finish(){
-  stopAll(true);$("end").style.display="block";
-  setStatus("End of script. Stop recording.","ok");
-  // put end message into view
-  flow.style.transform="translateY("+(-(lineTops[lineOf[wordEls.length-1]]||0))+"px)";
+  stopAll(true);
+  var el=$("end"); if(el) el.style.display="block";
+  var p=curPart();
+  setStatus(parts.length>1?"End of part, stop recording.":"End of script. Stop recording.","ok");
+  var last=p?p.end-1:model.words.length-1;
+  flow.style.transform="translateY("+(-(lineTops[lineOf[last]]||0))+"px)";
 }
 function setRunning(m){
   mode=m;
@@ -339,18 +495,23 @@ var raf=0, nextAt=0;
 function startAuto(){
   if(!curScript()||!model||!model.words.length){setStatus("Paste or load a script first. Open Scripts to add one. It stays on this device only.","");return;}
   stopAll(true);
-  if(curWord>=wordEls.length-1&&posTok>=model.tokens.length)jumpWord(0);
-  $("end").style.display="none";
+  var p0=curPart();
+  var endW=p0?p0.end-1:model.words.length-1;
+  var endT=p0?tokEnd(p0.end):model.tokens.length;
+  if(curWord>=endW&&posTok>=endT)jumpWord(p0?p0.start:0);
+  var endEl=$("end"); if(endEl) endEl.style.display="none";
   setRunning("auto");setStatus("Auto-scroll at "+S.wpm+" wpm. Use Back and Fwd to correct, or change speed in Settings.","");
   nextAt=performance.now()+400;
   var tick=function(now){
     if(mode!=="auto")return;
     if(now>=nextAt){
-      if(curWord>=wordEls.length-1){finish();return;}
+      var p=curPart();
+      var hi=p?p.end-1:model.words.length-1;
+      if(curWord>=hi){finish();return;}
       var cur=model.words[curWord].text;
       var d=60000/S.wpm;
       if(/[.!?]["')\]]*$/.test(cur))d+=280;else if(/[,;:]["')\]]*$/.test(cur))d+=120;
-      var nextPara=model.words[curWord+1].para!==model.words[curWord].para;if(nextPara)d+=300;
+      if(curWord+1<model.words.length && model.words[curWord+1].para!==model.words[curWord].para)d+=300;
       jumpWord(curWord+1);nextAt=now+d;
     }
     raf=requestAnimationFrame(tick);
@@ -446,7 +607,9 @@ $("scFile").onchange=function(e){
 $("btnListen").onclick=function(){if(mode==="voice")stopAll();else startVoice();};
 $("btnPlay").onclick=function(){if(mode==="auto")stopAll();else startAuto();};
 $("btnBack").onclick=prevSentence;$("btnFwd").onclick=nextSentence;
-$("btnRestart").onclick=function(){stopAll(true);jumpWord(0);setStatus("Back at the start.","");};
+$("btnRestart").onclick=function(){stopAll(true);var p=curPart();jumpWord(p?p.start:0);setStatus(parts.length>1?("Back at the start of part "+(p?p.n:1)+"."):"Back at the start.","");};
+$("btnPrevPart").onclick=function(){goToPart(partIndex-1);};
+$("btnNextPart").onclick=function(){goToPart(partIndex+1);};
 window.addEventListener("keydown",function(e){
   var tag=(e.target&&e.target.tagName)||"";if(tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT")return;
   if($("sheet").classList.contains("open")||$("sheet2").style.display==="block")return;
@@ -459,12 +622,83 @@ window.addEventListener("keydown",function(e){
 window.addEventListener("resize",function(){layout();update();});
 document.addEventListener("visibilitychange",function(){if(document.hidden&&mode==="voice"){/* browser pauses mic in background */}});
 
-applySettings();build();
-if(!curScript())setStatus("Open Scripts, then paste or load a script. It stays on this device only.","");
-else if(!SR)setStatus("Voice Follow needs Chrome (Android or desktop). This browser has no speech recognition, so only Auto-scroll will work.","err");
-else if(!window.isSecureContext)setStatus("Voice Follow needs an https page. Open the https link.","err");
-window.VPApp={handleTranscript:handleTranscript,state:function(){return{posTok:posTok,curWord:curWord,mode:mode,lineOf:lineOf,lineTops:lineTops};},jumpWord:jumpWord,S:S,build:build};
-if("serviceWorker" in navigator&&(location.protocol==="https:"||location.hostname==="localhost"))navigator.serviceWorker.register("sw.js").catch(function(){});
+
+function b64urlToBytes(s){
+  s=s.replace(/-/g,"+").replace(/_/g,"/");
+  while(s.length%4)s+="=";
+  var bin=atob(s);
+  var u=new Uint8Array(bin.length), i;
+  for(i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
+  return u;
+}
+function inflateBytes(bytes){
+  if(typeof DecompressionStream!=="function") return Promise.reject(new Error("no decompressor"));
+  var ds=new DecompressionStream("deflate");
+  var stream=new Blob([bytes]).stream().pipeThrough(ds);
+  return new Response(stream).arrayBuffer().then(function(buf){ return new TextDecoder().decode(buf); });
+}
+function clearHash(){
+  if(location.hash) try{ history.replaceState(null,"",location.pathname+location.search); }catch(e){}
+}
+function loadFromHash(){
+  var h=location.hash||"";
+  if(h.indexOf("#s=")!==0) return Promise.resolve(false);
+  var payload=h.slice(3);
+  if(!payload) return Promise.resolve(false);
+  return inflateBytes(b64urlToBytes(payload)).then(function(json){
+    var data=JSON.parse(json);
+    var text=data&&data.text?String(data.text):"";
+    var title=(data&&data.title)?String(data.title):"Loaded script";
+    if(!text.trim()) throw new Error("empty");
+    var found=null;
+    scripts.forEach(function(s){ if(s.title===title && s.text===text) found=s; });
+    if(found) curId=found.id;
+    else { var id="s"+Date.now(); scripts.push({id:id,title:title,text:text}); curId=id; }
+    saveScripts();
+    clearHash();
+    stopAll(true);
+    build();
+    setStatus("Loaded \""+title+"\" · Part 1 of "+parts.length+". It stays on this device only.","ok");
+    return true;
+  }).catch(function(){
+    clearHash();
+    setStatus("Couldn't load the script from this link.","err");
+    return false;
+  });
+}
+function setupSW(){
+  if(!("serviceWorker" in navigator)) return;
+  if(location.protocol!=="https:" && location.hostname!=="localhost" && location.hostname!=="127.0.0.1") return;
+  var reloading=false;
+  navigator.serviceWorker.addEventListener("controllerchange",function(){
+    if(reloading) return;
+    reloading=true;
+    location.reload();
+  });
+  navigator.serviceWorker.register("sw.js").then(function(reg){
+    if(reg.waiting) reg.waiting.postMessage({type:"SKIP_WAITING"});
+    reg.addEventListener("updatefound",function(){
+      var nw=reg.installing;
+      if(!nw) return;
+      nw.addEventListener("statechange",function(){
+        if(nw.state==="installed" && navigator.serviceWorker.controller) nw.postMessage({type:"SKIP_WAITING"});
+      });
+    });
+  }).catch(function(){});
+}
+
+applySettings();
+window.addEventListener("hashchange",function(){ loadFromHash(); });
+loadFromHash().then(function(loaded){
+  if(!loaded){
+    build();
+    if(!curScript())setStatus("Open Scripts, then paste or load a script. It stays on this device only.","");
+    else if(!SR)setStatus("Voice Follow needs Chrome (Android or desktop). This browser has no speech recognition, so only Auto-scroll will work.","err");
+    else if(!window.isSecureContext)setStatus("Voice Follow needs an https page. Open the https link.","err");
+  }
+  setupSW();
+});
+window.VPApp={handleTranscript:handleTranscript,state:function(){return{posTok:posTok,curWord:curWord,mode:mode,lineOf:lineOf,lineTops:lineTops,partIndex:partIndex,parts:parts};},jumpWord:jumpWord,goToPart:goToPart,S:S,build:build,loadFromHash:loadFromHash,parts:function(){return parts;}};
 })();
 </script>
 </body>
