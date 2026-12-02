@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Voice Prompter</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--fs:34px;--col:13em;--top:8px;--lines:7;--bg:#000;--txt:#fff;--bright:1;--lh:1.3}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow:hidden;overscroll-behavior:none}
+#stage{position:fixed;inset:0;display:flex;justify-content:center;align-items:flex-start}
+#band{margin-top:calc(var(--top) + env(safe-area-inset-top,0px));width:min(94vw,var(--col));font-size:var(--fs);line-height:calc(var(--fs)*var(--lh));height:var(--bandh, calc(var(--fs)*var(--lh)*var(--lines)));max-height:calc(100% - var(--top) - env(safe-area-inset-top,0px) - var(--bar, 0px));overflow:hidden;position:relative;opacity:var(--bright);-webkit-mask-image:linear-gradient(#000 0,#000 96%,transparent 100%);mask-image:linear-gradient(#000 0,#000 96%,transparent 100%)}
+body.mirror #band{transform:scaleX(-1)}
+#flow{position:relative;transition:transform .16s ease-out;will-change:transform;text-align:left}
+#flow p{margin:0 0 .45em 0}
+.w{display:inline-block;padding:0 .09em;margin:0 -.09em;border-radius:.18em;color:var(--txt);transition:opacity .12s}
+.w.far{opacity:.3}.w.nextline{opacity:.88}.w.past{opacity:.45}
+.w.now{background:#ffe566;color:#111;opacity:1}
+body.nohl .w.now{background:none;color:var(--txt)}
+#placeholder{color:#f3f4f6;font-size:clamp(22px,6vw,34px);line-height:1.35;padding-top:.15em;opacity:.9}
+.hint{font-size:.45em;font-style:italic;opacity:.8;margin-left:.2em}
+#end{display:none;margin-top:.3em;font-weight:600;color:#ffe566}
+#bar{position:fixed;left:0;right:0;bottom:0;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));background:rgba(20,21,27,.96);border-top:1px solid rgba(255,255,255,.14);display:flex;flex-direction:column;gap:8px;transition:opacity .25s;z-index:5}
+body.clean.running #bar{opacity:.12}
+body.clean.running #bar:hover,body.clean.running #bar:active,body.clean.running #bar:focus-within{opacity:1}
+#status{font-size:14px;line-height:1.35;color:#c8cad2;min-height:1.35em;word-break:break-word}
+#status.err{color:#ff9d9d}#status.ok{color:#9be59b}
+#heard{font-size:12px;color:#7d808a;min-height:1.2em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+button,select,input[type=text],textarea{font:inherit;color:#f3f4f6}
+button{background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:8px 12px;font-size:14px;min-height:40px;cursor:pointer}
+button.primary{background:#ffe566;color:#111;border-color:#ffe566;font-weight:700;font-size:20px;flex:1 1 200px;min-height:56px}
+button.primary.on{background:#ff6b6b;border-color:#ff6b6b;color:#111}
+button.sec{flex:1 1 120px}
+button.on{background:rgba(255,229,102,.22);border-color:#ffe566}
+#sheet{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:10;display:none;overflow:auto;padding:calc(14px + env(safe-area-inset-top,0px)) 14px 30px}
+#sheet.open{display:block}
+.card{max-width:640px;margin:0 auto 14px;background:#14151b;border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:14px}
+.card h2{margin:0 0 10px;font-size:16px}
+label.ctl{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:14px;color:#d6d8de}
+label.ctl span.n{flex:0 0 120px}label.ctl input[type=range]{flex:1;min-width:80px}
+label.ctl output{flex:0 0 56px;text-align:right;color:#8e9099;font-size:13px}
+select,input[type=text]{background:#0b0c10;border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:8px;min-height:40px;max-width:100%}
+textarea{width:100%;min-height:220px;background:#0b0c10;border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:10px;font-size:15px;line-height:1.4;resize:vertical}
+.hintline{font-size:12.5px;color:#8e9099;line-height:1.45;margin-top:8px}
+#progress{position:fixed;left:0;bottom:0;height:3px;background:#ffe566;width:0;z-index:6;transition:width .2s}
+</style>
+</head>
+<body class="clean">
+<div id="stage"><div id="band"><div id="flow"></div></div></div>
+<div id="progress"></div>
+
+<div id="bar">
+  <div id="status">Open Scripts, then paste or load a script. It stays on this device only.</div>
+  <div id="heard"></div>
+  <div class="row">
+    <button id="btnListen" class="primary">Start listening</button>
+    <button id="btnPlay" class="sec">Auto-scroll</button>
+    <button id="btnBack" class="sec" aria-label="Back a sentence">&#9664; Back</button>
+    <button id="btnFwd" class="sec" aria-label="Forward a sentence">Fwd &#9654;</button>
+    <button id="btnRestart" class="sec">Restart</button>
+    <button id="btnUp" aria-label="Move text up">&#9650;</button>
+    <button id="btnDown" aria-label="Nudge text down">&#9660;</button>
+    <button id="btnSettings">Settings</button>
+    <button id="btnScripts">Scripts</button>
+  </div>
+</div>
+
+<div id="sheet" role="dialog" aria-label="Settings">
+  <div class="card">
+    <h2>Position and look</h2>
+    <label class="ctl"><span class="n">Top position</span><input id="sTop" type="range" min="0" max="320" step="2"><output id="oTop"></output></label>
+    <div class="row">
+      <button id="presetPhone">Phone: under camera</button>
+      <button id="presetLaptop">Laptop: nudge down</button>
+      <button id="presetCentre">Reset</button>
+    </div>
+    <label class="ctl"><span class="n">Text size</span><input id="sFs" type="range" min="20" max="80" step="1"><output id="oFs"></output></label>
+    <label class="ctl"><span class="n">Column width</span><input id="sCol" type="range" min="9" max="28" step="0.5"><output id="oCol"></output></label>
+    <label class="ctl"><span class="n">Lines ahead</span><input id="sAhead" type="range" min="1" max="16" step="1"><output id="oAhead"></output></label>
+    <label class="ctl"><span class="n">Text brightness</span><input id="sBright" type="range" min="30" max="100" step="5"><output id="oBright"></output></label>
+    <label class="ctl"><span class="n">Screen</span><select id="sBg"><option value="#000000">Black</option><option value="#0b0c10">Near black</option><option value="#1c1d22">Dark grey</option></select></label>
+    <div class="row">
+      <button id="tMirror">Mirror: off</button>
+      <button id="tHl">Word highlight: on</button>
+      <button id="tClean">Dim controls while running: on</button>
+      <button id="tFull">Fullscreen</button>
+    </div>
+    <div class="hintline">The current line stays at the very top, under the front camera, and is highlighted. By default you also see the next six lines, filling most of the screen. Use Lines ahead to show fewer, or drag it to Fill screen. On a laptop with the webcam above the screen, use Laptop or nudge the text down a bit. Open it from the home-screen icon on a phone so the browser bar is gone.</div>
+  </div>
+  <div class="card">
+    <h2>Voice Follow and speed</h2>
+    <label class="ctl"><span class="n">Language</span><select id="sLang"><option value="en-GB">English (UK)</option><option value="en-US">English (US)</option><option value="en-AU">English (Australia)</option><option value="en-IE">English (Ireland)</option></select></label>
+    <label class="ctl"><span class="n">Auto-scroll speed</span><input id="sWpm" type="range" min="90" max="240" step="5"><output id="oWpm"></output></label>
+    <div class="hintline">Voice Follow listens through the mic and moves to the word you are on. It waits while you ad-lib or pause, jumps ahead if you skip, and goes back if you repeat a line. Auto-scroll is the fixed-speed fallback.</div>
+  </div>
+  <div class="row" style="max-width:640px;margin:0 auto 14px"><button id="closeSettings" class="primary" style="flex:1 1 100%">Done</button></div>
+</div>
+
+<div id="sheet2" class="" role="dialog" aria-label="Scripts" style="position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:11;display:none;overflow:auto;padding:calc(14px + env(safe-area-inset-top,0px)) 14px 30px">
+  <div class="card">
+    <h2>Scripts</h2>
+    <label class="ctl"><span class="n">Saved</span><select id="scSel" style="flex:1"></select></label>
+    <label class="ctl"><span class="n">Title</span><input id="scTitle" type="text" style="flex:1"></label>
+    <textarea id="scText" spellcheck="false" placeholder="Paste your script here. One paragraph per line."></textarea>
+    <div class="row" style="margin-top:10px">
+      <button id="scUse" class="primary" style="flex:1 1 100%;font-size:17px;min-height:48px">Use this script</button>
+      <button id="scSave">Save as new</button>
+      <button id="scUpdate">Update saved</button>
+      <button id="scDelete">Delete saved</button>
+      <button id="scFileBtn">Load .txt file</button>
+      <input id="scFile" type="file" accept=".txt,.md,text/plain" style="display:none">
+    </div>
+    <div class="hintline">Nothing is stored online. Scripts you paste or load stay on this device only. One paragraph per line. Say vs as "versus"; the prompter understands that.</div>
+  </div>
+  <div class="row" style="max-width:640px;margin:0 auto 14px"><button id="closeScripts" style="flex:1 1 100%">Close</button></div>
+</div>
+
+<script src="engine.js"></script>
+<script>
+(function(){
+"use strict";
+var E = window.VPEngine;
+var DEFAULTS = {top:8,fs:34,col:13,ahead:6,bright:100,bg:"#000000",mirror:false,hl:true,clean:true,lang:"en-GB",wpm:180};
+var LS = {get:function(k,d){try{var v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set:function(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
+var $ = function(id){return document.getElementById(id);};
+var saved = LS.get("vp.settings",{}) || {};
+if (saved.ahead == null) {
+  saved.ahead = saved.lines === 1 ? 1 : DEFAULTS.ahead;
+}
+delete saved.lines;
+var S = Object.assign({}, DEFAULTS, saved);
+function saveSettings(){LS.set("vp.settings",S);}
+
+// ---- scripts library (device only; this public copy ships with none)
+var scripts = LS.get("vp.scripts",null);
+if(!Array.isArray(scripts)) scripts=[];
+scripts=scripts.filter(function(s){return s && s.text && String(s.text).trim();});
+var curId = LS.get("vp.cur",null);
+if(!scripts.some(function(s){return s.id===curId;})) curId=scripts.length?scripts[0].id:null;
+function saveScripts(){LS.set("vp.scripts",scripts);LS.set("vp.cur",curId);}
+var curScript = function(){return scripts.filter(function(s){return s.id===curId;})[0]||null;};
+
+// ---- model
+var model, wordEls=[], lineOf=[], lineTops=[], posTok=0, curWord=0, mode="idle"; // idle | voice | auto
+var flow=$("flow"), band=$("band");
+
+function setStatus(msg, kind){var el=$("status");el.textContent=msg;el.className=kind||"";}
+function setHeard(t){$("heard").textContent=t?("Heard: "+t):"";}
+
+function showPlaceholder(){
+  model={words:[],tokens:[],wordTok:[]};
+  wordEls=[]; lineOf=[]; lineTops=[]; posTok=0; curWord=0;
+  flow.innerHTML="";
+  var ph=document.createElement("div");
+  ph.id="placeholder";
+  ph.textContent="Paste or load your script";
+  flow.appendChild(ph);
+  $("progress").style.width="0";
+}
+function build(){
+  var scr=curScript();
+  flow.innerHTML=""; wordEls=[];
+  if(!scr || !String(scr.text||"").trim()){
+    showPlaceholder();
+    setStatus("Open Scripts, then paste or load a script. It stays on this device only.","");
+    return;
+  }
+  model = E.buildScript(scr.text);
+  var p=null, last=-1;
+  model.words.forEach(function(w,i){
+    if(w.para!==last){p=document.createElement("p");flow.appendChild(p);last=w.para;}
+    var s=document.createElement("span");s.className="w far";s.setAttribute("data-i",i);s.textContent=w.text;
+    var core=w.text.replace(/[^A-Za-z0-9]/g,"");
+    var hint=/^HODLs?$/i.test(core)?"hoddle":/^ISAs?$/i.test(core)?"eye-suh":/^vs$/i.test(core)?"versus":null;
+    if(hint){var h=document.createElement("span");h.className="hint";h.textContent="("+hint+")";s.appendChild(h);}
+    s.addEventListener("click",function(){stopAll();jumpWord(i,true);});
+    p.appendChild(s);p.appendChild(document.createTextNode(" "));
+    wordEls.push(s);
+  });
+  var end=document.createElement("div");end.id="end";end.textContent="End of script. Stop recording.";flow.appendChild(end);
+  posTok=0;curWord=0;
+  requestAnimationFrame(function(){layout();update();});
+}
+function layout(){
+  lineTops=[];lineOf=[];
+  var prev=-1e9, li=-1;
+  wordEls.forEach(function(el,i){
+    var t=el.offsetTop;
+    if(Math.abs(t-prev)>2){li+=1;lineTops.push(t);prev=t;}
+    lineOf[i]=li;
+  });
+}
+function update(){
+  if(!wordEls.length)return;
+  if(curWord>=wordEls.length)curWord=wordEls.length-1;
+  var cl=lineOf[curWord]||0;
+  flow.style.transform="translateY("+(-(lineTops[cl]||0))+"px)";
+  for(var i=0;i<wordEls.length;i++){
+    var l=lineOf[i], c;
+    if(i===curWord)c="w now";
+    else if(l===cl)c=i<curWord?"w past":"w";
+    else if(l>cl && l<=cl+(S.ahead>=16?24:S.ahead))c="w nextline";
+    else c="w far";
+    if(wordEls[i].className!==c)wordEls[i].className=c;
+  }
+  $("progress").style.width=(wordEls.length>1?Math.round(curWord/(wordEls.length-1)*100):0)+"%";
+  sizeBand();
+}
+function sizeBand(){
+  var barEl=$("bar");
+  var barH=barEl?barEl.offsetHeight:0;
+  document.documentElement.style.setProperty("--bar",barH+"px");
+  if(!lineTops.length)return;
+  var cl=lineOf[curWord]||0;
+  var start=lineTops[cl]||0;
+  var lineH=S.fs*1.3;
+  var last=S.ahead>=16?lineTops.length-1:Math.min(cl+S.ahead,Math.max(0,lineTops.length-1));
+  var after=(last+1<lineTops.length)?lineTops[last+1]:((lineTops[last]||0)+lineH);
+  var h=S.ahead>=16?9999:Math.max(lineH,after-start);
+  document.documentElement.style.setProperty("--bandh",h+"px");
+}
+function setPosTok(t){
+  posTok=Math.max(0,Math.min(t,model.tokens.length));
+  var w = posTok>=model.tokens.length ? wordEls.length-1 : model.tokens[posTok].w;
+  if(w!==curWord){curWord=w;update();}
+}
+function jumpWord(i,fromUser){
+  i=Math.max(0,Math.min(i,wordEls.length-1));
+  posTok=model.wordTok[i];curWord=i;update();$("end").style.display="none";
+}
+function sentenceStart(i){
+  var j=i;
+  while(j>0 && !/[.!?]["')\]]*$/.test(model.words[j-1].text) && model.words[j-1].para===model.words[i].para) j--;
+  return j;
+}
+function prevSentence(){var s=sentenceStart(curWord);if(curWord>s)jumpWord(s);else jumpWord(s>0?sentenceStart(s-1):0);}
+function nextSentence(){var j=curWord;while(j<wordEls.length-1){if(/[.!?]["')\]]*$/.test(model.words[j].text)||model.words[j+1].para!==model.words[j].para){j++;break;}j++;}jumpWord(j);}
+
+// ---- voice follow
+var SR = window.SpeechRecognition||window.webkitSpeechRecognition;
+var rec=null, want=false, restarts=[], lastHeard="";
+function handleTranscript(str){
+  var tail=E.tokenizeSpoken(str);
+  if(!tail.length)return false;
+  setHeard(tail.slice(-8).join(" "));
+  var r=E.locate(tail,model.tokens,posTok);
+  if(r){
+    setPosTok(r.pos);
+    if(r.pos>=model.tokens.length){finish();}
+    else if(r.jump==="back")setStatus("Listening. Went back to where you restarted.","ok");
+    else if(r.jump==="forward")setStatus("Listening. Skipped ahead to where you are.","ok");
+    else setStatus("Listening. Following your voice.","ok");
+    return true;
+  }
+  setStatus("Listening. Waiting for the script words (ad-lib or unclear).","");
+  return false;
+}
+function finish(){
+  stopAll(true);$("end").style.display="block";
+  setStatus("End of script. Stop recording.","ok");
+  // put end message into view
+  flow.style.transform="translateY("+(-(lineTops[lineOf[wordEls.length-1]]||0))+"px)";
+}
+function setRunning(m){
+  mode=m;
+  document.body.classList.toggle("running",m!=="idle");
+  $("btnListen").textContent=m==="voice"?"Stop listening":"Start listening";
+  $("btnListen").classList.toggle("on",m==="voice");
+  $("btnPlay").textContent=m==="auto"?"Pause":"Auto-scroll";
+  $("btnPlay").classList.toggle("on",m==="auto");
+}
+function micHelp(){return "Microphone is blocked. Tap the lock or tune icon next to the address, set Microphone to Allow, reload, then press Start listening.";}
+function startVoice(){
+  if(!curScript()||!model||!model.words.length){setStatus("Paste or load a script first. Open Scripts to add one. It stays on this device only.","");return;}
+  if(!window.isSecureContext){setStatus("Voice Follow needs a secure (https) page. Open the https link, not a file or http address.","err");return;}
+  if(!SR){setStatus("This browser has no speech recognition. Use Chrome on Android, Windows, Mac or Linux, or use Auto-scroll. (Safari on iPhone is unreliable.)","err");return;}
+  stopAll(true);
+  if(posTok>=model.tokens.length)jumpWord(0);
+  $("end").style.display="none";
+  want=true;restarts=[];setRunning("voice");setStatus("Starting the microphone. Allow it if asked.","");
+  spawn();
+}
+function spawn(){
+  if(!want)return;
+  var now=Date.now();restarts=restarts.filter(function(t){return now-t<6000;});restarts.push(now);
+  if(restarts.length>10){want=false;setRunning("idle");setStatus("The microphone keeps stopping. Another app (your recorder?) may be holding it. Check the mic, then press Start listening, or use Auto-scroll.","err");return;}
+  var r=new SR();rec=r;
+  r.continuous=true;r.interimResults=true;r.maxAlternatives=1;r.lang=S.lang||"en-GB";
+  r.onstart=function(){setStatus("Listening. Start reading from the first line.","ok");};
+  r.onresult=function(ev){
+    var txt="";
+    for(var i=0;i<ev.results.length;i++)txt+=ev.results[i][0].transcript+" ";
+    lastHeard=txt;handleTranscript(txt);
+  };
+  r.onerror=function(ev){
+    var e=ev&&ev.error;
+    if(e==="no-speech"||e==="aborted")return;
+    if(e==="not-allowed"||e==="service-not-allowed"){want=false;setRunning("idle");setStatus(micHelp(),"err");}
+    else if(e==="audio-capture"){want=false;setRunning("idle");setStatus("No microphone found, or another app is using it. Check the input (Shure) is selected as the default mic, then try again.","err");}
+    else if(e==="network"){want=false;setRunning("idle");setStatus("Chrome could not reach its speech service. It needs an internet connection. Check your connection, or use Auto-scroll.","err");}
+    else if(e==="language-not-supported"){want=false;setRunning("idle");setStatus("That language is not supported here. Pick another in Settings.","err");}
+    else setStatus("Speech error: "+e,"err");
+  };
+  r.onend=function(){ if(want){setTimeout(spawn,200);} };
+  try{r.start();}catch(e){setStatus("Could not start listening: "+e.message,"err");want=false;setRunning("idle");}
+}
+function stopVoice(){want=false;if(rec){try{rec.onend=null;rec.abort();}catch(e){}rec=null;}}
+
+// ---- auto-scroll (fixed speed fallback)
+var raf=0, nextAt=0;
+function startAuto(){
+  if(!curScript()||!model||!model.words.length){setStatus("Paste or load a script first. Open Scripts to add one. It stays on this device only.","");return;}
+  stopAll(true);
+  if(curWord>=wordEls.length-1&&posTok>=model.tokens.length)jumpWord(0);
+  $("end").style.display="none";
+  setRunning("auto");setStatus("Auto-scroll at "+S.wpm+" wpm. Use Back and Fwd to correct, or change speed in Settings.","");
+  nextAt=performance.now()+400;
+  var tick=function(now){
+    if(mode!=="auto")return;
+    if(now>=nextAt){
+      if(curWord>=wordEls.length-1){finish();return;}
+      var cur=model.words[curWord].text;
+      var d=60000/S.wpm;
+      if(/[.!?]["')\]]*$/.test(cur))d+=280;else if(/[,;:]["')\]]*$/.test(cur))d+=120;
+      var nextPara=model.words[curWord+1].para!==model.words[curWord].para;if(nextPara)d+=300;
+      jumpWord(curWord+1);nextAt=now+d;
+    }
+    raf=requestAnimationFrame(tick);
+  };
+  raf=requestAnimationFrame(tick);
+}
+function stopAuto(){cancelAnimationFrame(raf);raf=0;}
+function stopAll(keepStatus){
+  stopVoice();stopAuto();setRunning("idle");
+  if(!keepStatus)setStatus("Paused.","");
+}
+
+// ---- settings ui
+function applySettings(){
+  var r=document.documentElement.style;
+  r.setProperty("--top",S.top+"px");r.setProperty("--fs",S.fs+"px");r.setProperty("--col",S.col+"em");
+  r.setProperty("--lines",S.ahead>=16?24:1+S.ahead);r.setProperty("--bright",S.bright/100);r.setProperty("--bg",S.bg);
+  document.body.classList.toggle("mirror",!!S.mirror);document.body.classList.toggle("nohl",!S.hl);document.body.classList.toggle("clean",!!S.clean);
+  $("sTop").value=S.top;$("oTop").textContent=S.top+" px";
+  $("sFs").value=S.fs;$("oFs").textContent=S.fs+" px";
+  $("sCol").value=S.col;$("oCol").textContent=S.col+" em";
+  $("sAhead").value=S.ahead;$("oAhead").textContent=S.ahead>=16?"Fill screen":(S.ahead+" ahead");
+  $("sBright").value=S.bright;$("oBright").textContent=S.bright+"%";
+  $("sBg").value=S.bg;$("sLang").value=S.lang;
+  $("sWpm").value=S.wpm;$("oWpm").textContent=S.wpm+" wpm";
+  $("tMirror").textContent="Mirror: "+(S.mirror?"on":"off");$("tMirror").classList.toggle("on",!!S.mirror);
+  $("tHl").textContent="Word highlight: "+(S.hl?"on":"off");$("tHl").classList.toggle("on",!!S.hl);
+  $("tClean").textContent="Dim controls while running: "+(S.clean?"on":"off");$("tClean").classList.toggle("on",!!S.clean);
+  saveSettings();
+  if(wordEls.length){requestAnimationFrame(function(){layout();update();});}
+}
+function bindRange(id,key,num){$(id).addEventListener("input",function(e){S[key]=num?Number(e.target.value):e.target.value;applySettings();});}
+bindRange("sTop","top",1);bindRange("sFs","fs",1);bindRange("sCol","col",1);bindRange("sBright","bright",1);bindRange("sWpm","wpm",1);
+$("sAhead").addEventListener("input",function(e){S.ahead=Number(e.target.value);applySettings();});
+$("sBg").addEventListener("change",function(e){S.bg=e.target.value;applySettings();});
+$("sLang").addEventListener("change",function(e){S.lang=e.target.value;applySettings();if(mode==="voice"){startVoice();}});
+$("tMirror").onclick=function(){S.mirror=!S.mirror;applySettings();};
+$("tHl").onclick=function(){S.hl=!S.hl;applySettings();};
+$("tClean").onclick=function(){S.clean=!S.clean;applySettings();};
+$("tFull").onclick=function(){var d=document.documentElement;if(document.fullscreenElement){document.exitFullscreen();}else if(d.requestFullscreen){d.requestFullscreen().catch(function(){});}else setStatus("Fullscreen is not available here. Add to Home Screen instead.","");};
+$("presetPhone").onclick=function(){S.top=0;applySettings();};
+$("presetLaptop").onclick=function(){S.top=56;applySettings();};
+$("presetCentre").onclick=function(){S.top=DEFAULTS.top;S.fs=DEFAULTS.fs;S.col=DEFAULTS.col;S.ahead=DEFAULTS.ahead;applySettings();};
+$("btnUp").onclick=function(){S.top=Math.max(0,S.top-10);applySettings();};
+$("btnDown").onclick=function(){S.top=Math.min(320,S.top+10);applySettings();};
+$("btnSettings").onclick=function(){$("sheet").classList.add("open");};
+$("closeSettings").onclick=function(){$("sheet").classList.remove("open");};
+
+// ---- scripts ui
+function refreshSelect(){
+  var sel=$("scSel");sel.innerHTML="";
+  if(!scripts.length){var o=document.createElement("option");o.value="";o.textContent="No scripts on this device yet";sel.appendChild(o);}
+  scripts.forEach(function(s){var o=document.createElement("option");o.value=s.id;o.textContent=s.title;sel.appendChild(o);});
+  if(curId) sel.value=curId;
+  var s=curScript();$("scTitle").value=s?s.title:"";$("scText").value=s?s.text:"";
+}
+$("scSel").onchange=function(e){curId=e.target.value||null;var s=curScript();$("scTitle").value=s?s.title:"";$("scText").value=s?s.text:"";};
+$("btnScripts").onclick=function(){refreshSelect();var s=curScript();$("scTitle").value=s?s.title:"";$("scText").value=s?s.text:"";$("sheet2").style.display="block";};
+$("closeScripts").onclick=function(){$("sheet2").style.display="none";};
+$("scUse").onclick=function(){
+  var text=$("scText").value;if(!text.trim()){return;}
+  var s=curScript();
+  if(!s || s.text!==text || s.title!==$("scTitle").value){
+    var id="tmp";scripts=scripts.filter(function(x){return x.id!=="tmp";});scripts.push({id:id,title:$("scTitle").value||"Pasted script",text:text});curId=id;
+  }
+  saveScripts();stopAll(true);build();setStatus("Script loaded. It stays on this device only.","ok");$("sheet2").style.display="none";
+};
+$("scSave").onclick=function(){
+  var text=$("scText").value;if(!text.trim())return;
+  var id="s"+Date.now();scripts=scripts.filter(function(x){return x.id!=="tmp";});scripts.push({id:id,title:$("scTitle").value||"Untitled script",text:text});curId=id;saveScripts();refreshSelect();setStatus("Saved on this device.","ok");
+};
+$("scUpdate").onclick=function(){
+  var s=curScript();
+  if(!s){setStatus("Save as new first.","");return;}
+  s.title=$("scTitle").value||s.title;s.text=$("scText").value;saveScripts();refreshSelect();setStatus("Updated on this device.","ok");
+};
+$("scDelete").onclick=function(){
+  var s=curScript();if(!s)return;
+  if(!confirm("Delete \""+s.title+"\" from this device?"))return;
+  scripts=scripts.filter(function(x){return x.id!==s.id;});
+  curId=scripts.length?scripts[0].id:null;saveScripts();refreshSelect();
+  if(!curId){stopAll(true);build();}
+};
+$("scFileBtn").onclick=function(){$("scFile").click();};
+$("scFile").onchange=function(e){
+  var f=e.target.files&&e.target.files[0];if(!f)return;
+  var rd=new FileReader();rd.onload=function(){$("scText").value=String(rd.result);$("scTitle").value=f.name.replace(/\.[^.]+$/,"");};rd.readAsText(f);
+};
+
+// ---- main controls
+$("btnListen").onclick=function(){if(mode==="voice")stopAll();else startVoice();};
+$("btnPlay").onclick=function(){if(mode==="auto")stopAll();else startAuto();};
+$("btnBack").onclick=prevSentence;$("btnFwd").onclick=nextSentence;
+$("btnRestart").onclick=function(){stopAll(true);jumpWord(0);setStatus("Back at the start.","");};
+window.addEventListener("keydown",function(e){
+  var tag=(e.target&&e.target.tagName)||"";if(tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT")return;
+  if($("sheet").classList.contains("open")||$("sheet2").style.display==="block")return;
+  if(e.key===" "){e.preventDefault();if(mode==="idle")startVoice();else stopAll();}
+  else if(e.key==="ArrowLeft"){e.preventDefault();prevSentence();}
+  else if(e.key==="ArrowRight"){e.preventDefault();nextSentence();}
+  else if(e.key==="ArrowDown"){e.preventDefault();S.top=Math.min(320,S.top+10);applySettings();}
+  else if(e.key==="ArrowUp"){e.preventDefault();S.top=Math.max(0,S.top-10);applySettings();}
+});
+window.addEventListener("resize",function(){layout();update();});
+document.addEventListener("visibilitychange",function(){if(document.hidden&&mode==="voice"){/* browser pauses mic in background */}});
+
+applySettings();build();
+if(!curScript())setStatus("Open Scripts, then paste or load a script. It stays on this device only.","");
+else if(!SR)setStatus("Voice Follow needs Chrome (Android or desktop). This browser has no speech recognition, so only Auto-scroll will work.","err");
+else if(!window.isSecureContext)setStatus("Voice Follow needs an https page. Open the https link.","err");
+window.VPApp={handleTranscript:handleTranscript,state:function(){return{posTok:posTok,curWord:curWord,mode:mode,lineOf:lineOf,lineTops:lineTops};},jumpWord:jumpWord,S:S,build:build};
+if("serviceWorker" in navigator&&(location.protocol==="https:"||location.hostname==="localhost"))navigator.serviceWorker.register("sw.js").catch(function(){});
+})();
+</script>
+</body>
+</html>
