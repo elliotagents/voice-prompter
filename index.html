@@ -12,11 +12,11 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
-:root{--fs:34px;--col:13em;--top:8px;--lines:7;--bg:#000;--txt:#fff;--bright:1;--lh:1.3}
+:root{--fs:34px;--col:13em;--top:8px;--x:0px;--lines:7;--bg:#000;--txt:#fff;--bright:1;--lh:1.3}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow:hidden;overscroll-behavior:none}
 #stage{position:fixed;inset:0;display:flex;justify-content:center;align-items:flex-start}
-#band{margin-top:calc(var(--top) + env(safe-area-inset-top,0px));width:min(94vw,var(--col));font-size:var(--fs);line-height:calc(var(--fs)*var(--lh));height:var(--bandh, calc(var(--fs)*var(--lh)*var(--lines)));max-height:calc(100% - var(--top) - env(safe-area-inset-top,0px) - var(--bar, 0px));overflow:hidden;position:relative;opacity:var(--bright);-webkit-mask-image:linear-gradient(#000 0,#000 96%,transparent 100%);mask-image:linear-gradient(#000 0,#000 96%,transparent 100%)}
+#band{margin-top:calc(var(--top) + env(safe-area-inset-top,0px));left:var(--x,0px);width:min(94vw,var(--col));font-size:var(--fs);line-height:calc(var(--fs)*var(--lh));height:var(--bandh, calc(var(--fs)*var(--lh)*var(--lines)));max-height:calc(100% - var(--top) - env(safe-area-inset-top,0px) - var(--bar, 0px));overflow:hidden;position:relative;opacity:var(--bright);-webkit-mask-image:linear-gradient(#000 0,#000 96%,transparent 100%);mask-image:linear-gradient(#000 0,#000 96%,transparent 100%)}
 body.mirror #band{transform:scaleX(-1)}
 #flow{position:relative;transition:transform .16s ease-out;will-change:transform;text-align:left}
 #flow p{margin:0 0 .45em 0}
@@ -51,7 +51,7 @@ button.on{background:rgba(255,229,102,.22);border-color:#ffe566}
 .card h2{margin:0 0 10px;font-size:16px}
 label.ctl{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:14px;color:#d6d8de}
 label.ctl span.n{flex:0 0 120px}label.ctl input[type=range]{flex:1;min-width:80px}
-label.ctl output{flex:0 0 56px;text-align:right;color:#8e9099;font-size:13px}
+label.ctl output{flex:0 0 76px;text-align:right;color:#8e9099;font-size:13px}
 select,input[type=text]{background:#0b0c10;border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:8px;min-height:40px;max-width:100%}
 textarea{width:100%;min-height:220px;background:#0b0c10;border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:10px;font-size:15px;line-height:1.4;resize:vertical}
 .hintline{font-size:12.5px;color:#8e9099;line-height:1.45;margin-top:8px}
@@ -87,7 +87,8 @@ textarea{width:100%;min-height:220px;background:#0b0c10;border:1px solid rgba(25
 <div id="sheet" role="dialog" aria-label="Settings">
   <div class="card">
     <h2>Position and look</h2>
-    <label class="ctl"><span class="n">Top position</span><input id="sTop" type="range" min="0" max="320" step="2"><output id="oTop"></output></label>
+    <label class="ctl"><span class="n">Top position</span><input id="sTop" type="range" min="0" max="500" step="2"><output id="oTop"></output></label>
+    <label class="ctl"><span class="n">Side position</span><input id="sX" type="range" min="-500" max="500" step="2"><output id="oX"></output></label>
     <div class="row">
       <button id="presetPhone">Phone: under camera</button>
       <button id="presetLaptop">Laptop: nudge down</button>
@@ -105,7 +106,7 @@ textarea{width:100%;min-height:220px;background:#0b0c10;border:1px solid rgba(25
       <button id="tClean">Dim controls while running: on</button>
       <button id="tFull">Fullscreen</button>
     </div>
-    <div class="hintline">The current line stays at the very top, under the front camera, and is highlighted. By default you also see the next six lines, filling most of the screen. Use Lines ahead to show fewer, or drag it to Fill screen. On a laptop with the webcam above the screen, use Laptop or nudge the text down a bit. Open it from the home-screen icon on a phone so the browser bar is gone.</div>
+    <div class="hintline">The current line stays at the very top, under the front camera, and is highlighted. By default you also see the next six lines, filling most of the screen. Use Lines ahead to show fewer, or drag it to Fill screen. On a laptop with the webcam above the screen, use Laptop or nudge the text down a bit. Side position is centred at 0: a positive value moves the script right, a negative value moves it left. It stays far enough on screen to keep reading. Open it from the home-screen icon on a phone so the browser bar is gone.</div>
   </div>
   <div class="card">
     <h2>Voice Follow and speed</h2>
@@ -140,7 +141,9 @@ textarea{width:100%;min-height:220px;background:#0b0c10;border:1px solid rgba(25
 (function(){
 "use strict";
 var E = window.VPEngine;
-var DEFAULTS = {top:8,fs:34,col:13,ahead:6,bright:100,bg:"#000000",mirror:false,hl:true,phrase:true,clean:true,lang:"en-GB",wpm:180};
+var DEFAULTS = {top:8,x:0,fs:34,col:13,ahead:6,bright:100,bg:"#000000",mirror:false,hl:true,phrase:true,clean:true,lang:"en-GB",wpm:180};
+var TOP_MAX = 500;
+var SIDE_CAP = 500;
 var LS = {get:function(k,d){try{var v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set:function(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
 var $ = function(id){return document.getElementById(id);};
 var saved = LS.get("vp.settings",{}) || {};
@@ -525,12 +528,45 @@ function stopAll(keepStatus){
 }
 
 // ---- settings ui
+function topLimit(){
+  var h=window.innerHeight||800;
+  var barH=($("bar")&&$("bar").offsetHeight)||0;
+  var line=(Number(S.fs)||DEFAULTS.fs)*1.3;
+  var limit=Math.floor(h-barH-line-12);
+  if(limit<0)limit=0;
+  if(limit>TOP_MAX)limit=TOP_MAX;
+  return limit;
+}
+function sideLimit(){
+  var w=window.innerWidth||800;
+  var b=band&&band.offsetWidth?band.offsetWidth:0;
+  if(!b){
+    var fs=Number(S.fs)||DEFAULTS.fs;
+    var col=Number(S.col)||DEFAULTS.col;
+    b=Math.min(w*0.94,col*fs);
+  }
+  var keep=Math.min(180,Math.max(96,Math.round(b*0.34)));
+  var limit=Math.floor((w+b)/2-keep);
+  if(!isFinite(limit)||limit<0)limit=0;
+  if(limit>SIDE_CAP)limit=SIDE_CAP;
+  return limit;
+}
+function formatSide(n){
+  n=Math.round(Number(n)||0);
+  return (n>0?"+":"")+n+" px";
+}
 function applySettings(){
   var r=document.documentElement.style;
-  r.setProperty("--top",S.top+"px");r.setProperty("--fs",S.fs+"px");r.setProperty("--col",S.col+"em");
+  r.setProperty("--fs",S.fs+"px");r.setProperty("--col",S.col+"em");
   r.setProperty("--lines",S.ahead>=16?24:1+S.ahead);r.setProperty("--bright",S.bright/100);r.setProperty("--bg",S.bg);
+  S.top=Math.max(0,Math.min(topLimit(),Math.round(Number(S.top)||0)));
+  S.x=Math.max(-sideLimit(),Math.min(sideLimit(),Math.round(Number(S.x)||0)));
+  r.setProperty("--top",S.top+"px");r.setProperty("--x",S.x+"px");
   document.body.classList.toggle("mirror",!!S.mirror);document.body.classList.toggle("nohl",!S.hl);document.body.classList.toggle("clean",!!S.clean);
+  $("sTop").max=String(topLimit());
   $("sTop").value=S.top;$("oTop").textContent=S.top+" px";
+  $("sX").min=String(-sideLimit());$("sX").max=String(sideLimit());
+  $("sX").value=S.x;$("oX").textContent=formatSide(S.x);
   $("sFs").value=S.fs;$("oFs").textContent=S.fs+" px";
   $("sCol").value=S.col;$("oCol").textContent=S.col+" em";
   $("sAhead").value=S.ahead;$("oAhead").textContent=S.ahead>=16?"Fill screen":(S.ahead+" ahead");
@@ -545,7 +581,7 @@ function applySettings(){
   if(wordEls.length){requestAnimationFrame(function(){layout();update();});}
 }
 function bindRange(id,key,num){$(id).addEventListener("input",function(e){S[key]=num?Number(e.target.value):e.target.value;applySettings();});}
-bindRange("sTop","top",1);bindRange("sFs","fs",1);bindRange("sCol","col",1);bindRange("sBright","bright",1);bindRange("sWpm","wpm",1);
+bindRange("sTop","top",1);bindRange("sX","x",1);bindRange("sFs","fs",1);bindRange("sCol","col",1);bindRange("sBright","bright",1);bindRange("sWpm","wpm",1);
 $("sAhead").addEventListener("input",function(e){S.ahead=Number(e.target.value);applySettings();});
 $("sBg").addEventListener("change",function(e){S.bg=e.target.value;applySettings();});
 $("sLang").addEventListener("change",function(e){S.lang=e.target.value;applySettings();if(mode==="voice"){startVoice();}});
@@ -556,9 +592,9 @@ $("tClean").onclick=function(){S.clean=!S.clean;applySettings();};
 $("tFull").onclick=function(){var d=document.documentElement;if(document.fullscreenElement){document.exitFullscreen();}else if(d.requestFullscreen){d.requestFullscreen().catch(function(){});}else setStatus("Fullscreen is not available here. Add to Home Screen instead.","");};
 $("presetPhone").onclick=function(){S.top=0;applySettings();};
 $("presetLaptop").onclick=function(){S.top=56;applySettings();};
-$("presetCentre").onclick=function(){S.top=DEFAULTS.top;S.fs=DEFAULTS.fs;S.col=DEFAULTS.col;S.ahead=DEFAULTS.ahead;applySettings();};
+$("presetCentre").onclick=function(){S.top=DEFAULTS.top;S.x=DEFAULTS.x;S.fs=DEFAULTS.fs;S.col=DEFAULTS.col;S.ahead=DEFAULTS.ahead;applySettings();};
 $("btnUp").onclick=function(){S.top=Math.max(0,S.top-10);applySettings();};
-$("btnDown").onclick=function(){S.top=Math.min(320,S.top+10);applySettings();};
+$("btnDown").onclick=function(){S.top=Math.min(topLimit(),S.top+10);applySettings();};
 $("btnSettings").onclick=function(){$("sheet").classList.add("open");};
 $("closeSettings").onclick=function(){$("sheet").classList.remove("open");};
 
@@ -616,10 +652,10 @@ window.addEventListener("keydown",function(e){
   if(e.key===" "){e.preventDefault();if(mode==="idle")startVoice();else stopAll();}
   else if(e.key==="ArrowLeft"){e.preventDefault();prevSentence();}
   else if(e.key==="ArrowRight"){e.preventDefault();nextSentence();}
-  else if(e.key==="ArrowDown"){e.preventDefault();S.top=Math.min(320,S.top+10);applySettings();}
+  else if(e.key==="ArrowDown"){e.preventDefault();S.top=Math.min(topLimit(),S.top+10);applySettings();}
   else if(e.key==="ArrowUp"){e.preventDefault();S.top=Math.max(0,S.top-10);applySettings();}
 });
-window.addEventListener("resize",function(){layout();update();});
+window.addEventListener("resize",function(){applySettings();});
 document.addEventListener("visibilitychange",function(){if(document.hidden&&mode==="voice"){/* browser pauses mic in background */}});
 
 
